@@ -9,7 +9,7 @@
             --bg-color: #0f172a;
             --card-bg: #1e293b;
             --text-primary: #f8fafc;
-            --text-secondary: #94a3b8;
+            --text-secondary: #64748b;
             --accent: #3b82f6;
             --accent-hover: #2563eb;
             --border-color: #334155;
@@ -74,10 +74,10 @@
             border-radius: 8px;
             cursor: pointer;
             font-size: 0.9rem;
-            transition: background-color 0.2s, opacity 0.2s;
+            transition: background-color 0.2s;
         }
 
-        button:hover:not(:disabled) {
+        button:hover {
             background-color: #475569;
         }
 
@@ -170,14 +170,14 @@
             background-color: #475569;
         }
 
-        /* Disabled State for Completed Numbers */
+        /* Fully styled disabled / greyed out state */
         .num-btn:disabled,
         .num-btn.disabled {
-            background-color: #1e293b;
-            color: var(--text-secondary);
-            opacity: 0.3;
+            background-color: #0b0f19 !important;
+            color: var(--text-secondary) !important;
+            opacity: 0.25;
             cursor: not-allowed;
-            border: 1px solid var(--border-color);
+            pointer-events: none;
         }
 
         .message {
@@ -393,6 +393,7 @@
 
             if (initialBoard[row][col] !== 0) return; // Can't modify original clues
 
+            // Block input if placing this number exceeds 9 or if its button is disabled
             if (num >= 1 && num <= 9) {
                 const btn = document.querySelector(`.num-btn[data-num="${num}"]`);
                 if (btn && btn.disabled) return;
