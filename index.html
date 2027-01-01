@@ -80,8 +80,13 @@
             touch-action: manipulation;
         }
 
-        button:hover {
+        button:hover:not(:disabled) {
             background-color: #475569;
+        }
+
+        button:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
         }
 
         button.active-mode {
@@ -93,11 +98,10 @@
             background-color: var(--accent);
         }
 
-        .btn-primary:hover {
+        .btn-primary:hover:not(:disabled) {
             background-color: var(--accent-hover);
         }
 
-        /* Sudoku Grid */
         .sudoku-grid {
             display: grid;
             grid-template-columns: repeat(9, 1fr);
@@ -109,7 +113,7 @@
             overflow: hidden;
             background-color: var(--text-primary);
             gap: 1px;
-            touch-action: none;
+            touch-action: manipulation;
         }
 
         .cell {
@@ -123,7 +127,6 @@
             cursor: pointer;
             user-select: none;
             -webkit-user-select: none;
-            -webkit-touch-callout: none;
             transition: background-color 0.1s;
             position: relative;
         }
@@ -146,12 +149,6 @@
             background-color: rgba(239, 68, 68, 0.1);
         }
 
-        .cell.long-pressing {
-            outline: 2px solid #f59e0b;
-            outline-offset: -2px;
-        }
-
-        /* 3x3 Pencil Marks Grid */
         .notes-grid {
             display: grid;
             grid-template-columns: repeat(3, 1fr);
@@ -170,37 +167,17 @@
             align-items: center;
             justify-content: center;
             color: #cbd5e1;
-            position: relative;
         }
 
-        /* Diagonal strike-through for eliminated pencil marks */
-        .note-num.crossed {
-            color: #64748b;
-        }
-
-        .note-num.crossed::after {
-            content: "";
-            position: absolute;
-            width: 115%;
-            height: 1.5px;
-            background-color: var(--cell-error);
-            transform: rotate(-42deg);
-            border-radius: 999px;
-            opacity: 0.9;
-        }
-
-        /* Thick borders for 3x3 subgrids */
         .cell:nth-child(3n) {
             border-right: 2px solid var(--text-primary);
         }
 
-        /* Row thick borders */
         .cell:nth-child(n+19):nth-child(-n+27),
         .cell:nth-child(n+46):nth-child(-n+54) {
             border-bottom: 2px solid var(--text-primary);
         }
 
-        /* Number Pad */
         .numpad {
             display: grid;
             grid-template-columns: repeat(5, 1fr);
@@ -251,12 +228,12 @@
         <div class="controls-top">
             <button class="btn-primary" onclick="newGame()">New Game</button>
             <button id="pencilBtn" onclick="togglePencilMode()">Pencil (N)</button>
-            <button id="crossBtn" onclick="toggleCrossMode()">Cross (X)</button>
+            <button id="undoBtn" onclick="undo()" disabled>Undo (Z)</button>
         </div>
 
         <div class="sudoku-grid" id="grid"></div>
 
-        <div class="message" id="message">Tap a number to note · Long-press cell to cross out</div>
+        <div class="message" id="message"></div>
 
         <div class="numpad">
             <button class="num-btn" data-num="1" onclick="inputNumber(1)">1</button>
@@ -276,26 +253,45 @@
         let board = [];
         let solution = [];
         let initialBoard = [];
-        // notes[row][col][num]: 0 = none, 1 = pencil mark, 2 = crossed out
         let notes = [];
+        let history = [];
         let selectedCell = null;
         let gameActive = true;
         let pencilMode = false;
-        let crossMode = false;
-        let lastUsedNumber = null;
-
-        const LONG_PRESS_MS = 450;
-        const MOVE_TOLERANCE_PX = 10;
 
         const gridEl = document.getElementById('grid');
         const messageEl = document.getElementById('message');
         const pencilBtn = document.getElementById('pencilBtn');
-        const crossBtn = document.getElementById('crossBtn');
+        const undoBtn = document.getElementById('undoBtn');
 
         function resetNotes() {
             notes = Array.from({ length: 9 }, () =>
                 Array.from({ length: 9 }, () => Array(10).fill(0))
             );
+        }
+
+        function snapshotState() {
+            return {
+                board: board.map(r => [...r]),
+                notes: notes.map(r => r.map(c => [...c]))
+            };
+        }
+
+        function pushHistory() {
+            history.push(snapshotState());
+            if (history.length > 100) history.shift();
+            undoBtn.disabled = history.length === 0;
+        }
+
+        function undo() {
+            if (!history.length) return;
+            const prev = history.pop();
+            board = prev.board;
+            notes = prev.notes;
+            gameActive = true;
+            setStatus('');
+            undoBtn.disabled = history.length === 0;
+            renderBoard();
         }
 
         function setStatus(text, color = 'var(--text-secondary)') {
@@ -305,23 +301,10 @@
 
         function togglePencilMode() {
             pencilMode = !pencilMode;
-            if (pencilMode) crossMode = false;
-            syncModeButtons();
-        }
-
-        function toggleCrossMode() {
-            crossMode = !crossMode;
-            if (crossMode) pencilMode = false;
-            syncModeButtons();
-        }
-
-        function syncModeButtons() {
             pencilBtn.classList.toggle('active-mode', pencilMode);
-            crossBtn.classList.toggle('active-mode', crossMode);
             updateNumpad();
         }
 
-        // Initialize grid elements with pointer-based long-press support
         function initDOM() {
             gridEl.innerHTML = '';
             for (let i = 0; i < 81; i++) {
@@ -329,103 +312,39 @@
                 cell.classList.add('cell');
                 cell.dataset.index = i;
 
-                let pressTimer = null;
-                let longPressTriggered = false;
-                let startX = 0;
-                let startY = 0;
-
-                const clearPress = () => {
-                    if (pressTimer !== null) {
-                        clearTimeout(pressTimer);
-                        pressTimer = null;
-                    }
-                    cell.classList.remove('long-pressing');
-                };
-
                 cell.addEventListener('pointerdown', (e) => {
                     if (!gameActive) return;
-                    if (e.pointerType === 'mouse' && e.button !== 0) return;
-
-                    longPressTriggered = false;
-                    startX = e.clientX;
-                    startY = e.clientY;
+                    if (e.pointerType === 'mouse' && e.button === 2) return;
                     selectCell(i);
-
-                    clearPress();
-                    cell.classList.add('long-pressing');
-                    pressTimer = setTimeout(() => {
-                        longPressTriggered = true;
-                        cell.classList.remove('long-pressing');
-                        handleLongPressCell(i);
-                    }, LONG_PRESS_MS);
-                });
-
-                cell.addEventListener('pointermove', (e) => {
-                    if (pressTimer === null) return;
-                    const dx = e.clientX - startX;
-                    const dy = e.clientY - startY;
-                    if (Math.hypot(dx, dy) > MOVE_TOLERANCE_PX) {
-                        clearPress();
-                    }
-                });
-
-                cell.addEventListener('pointerup', () => {
-                    clearPress();
-                });
-
-                cell.addEventListener('pointercancel', () => {
-                    clearPress();
                 });
 
                 cell.addEventListener('contextmenu', (e) => {
                     e.preventDefault();
+                    if (!gameActive) return;
+                    selectCell(i);
+                    const row = Math.floor(i / 9);
+                    const col = i % 9;
+                    if (initialBoard[row][col] !== 0) return;
+                    pushHistory();
+                    if (board[row][col] !== 0) {
+                        board[row][col] = 0;
+                    } else {
+                        notes[row][col].fill(0);
+                    }
+                    renderBoard();
                 });
 
                 gridEl.appendChild(cell);
             }
         }
 
-        function handleLongPressCell(index) {
-            const row = Math.floor(index / 9);
-            const col = index % 9;
-            if (initialBoard[row][col] !== 0 || board[row][col] !== 0) return;
-
-            const cellNotes = notes[row][col];
-            const candidate = pickCandidateToCross(cellNotes);
-            if (!candidate) {
-                setStatus('Add a pencil mark first (or pick a number) to cross out', '#f59e0b');
-                return;
-            }
-
-            cellNotes[candidate] = cellNotes[candidate] === 2 ? 1 : 2;
-            lastUsedNumber = candidate;
-            renderBoard();
-            setStatus(
-                cellNotes[candidate] === 2
-                    ? `Crossed out ${candidate}`
-                    : `Restored ${candidate}`
-            );
-        }
-
-        function pickCandidateToCross(cellNotes) {
-            if (lastUsedNumber && cellNotes[lastUsedNumber] !== 0) {
-                return lastUsedNumber;
-            }
-            for (let n = 1; n <= 9; n++) {
-                if (cellNotes[n] === 1) return n;
-            }
-            for (let n = 1; n <= 9; n++) {
-                if (cellNotes[n] === 2) return n;
-            }
-            return null;
-        }
-
         function newGame() {
             gameActive = true;
             selectedCell = null;
-            lastUsedNumber = null;
+            history = [];
+            undoBtn.disabled = true;
             resetNotes();
-            setStatus('Tap a number to note · Long-press cell to cross out');
+            setStatus('');
 
             generateSudoku();
             renderBoard();
@@ -500,6 +419,20 @@
             return array;
         }
 
+        function clearPeerNotes(row, col, num) {
+            const boxRow = Math.floor(row / 3) * 3;
+            const boxCol = Math.floor(col / 3) * 3;
+            for (let i = 0; i < 9; i++) {
+                notes[row][i][num] = 0;
+                notes[i][col][num] = 0;
+            }
+            for (let r = 0; r < 3; r++) {
+                for (let c = 0; c < 3; c++) {
+                    notes[boxRow + r][boxCol + c][num] = 0;
+                }
+            }
+        }
+
         function renderBoard() {
             const cells = document.querySelectorAll('.cell');
             cells.forEach((cell, index) => {
@@ -514,18 +447,13 @@
                     cell.textContent = val;
                 } else {
                     const cellNotes = notes[row][col];
-                    if (cellNotes.some(state => state !== 0)) {
+                    if (cellNotes.some(state => state === 1)) {
                         const mini = document.createElement('div');
                         mini.className = 'notes-grid';
                         for (let n = 1; n <= 9; n++) {
                             const slot = document.createElement('span');
                             slot.className = 'note-num';
-                            if (cellNotes[n] === 1) {
-                                slot.textContent = n;
-                            } else if (cellNotes[n] === 2) {
-                                slot.textContent = n;
-                                slot.classList.add('crossed');
-                            }
+                            if (cellNotes[n] === 1) slot.textContent = n;
                             mini.appendChild(slot);
                         }
                         cell.appendChild(mini);
@@ -574,11 +502,10 @@
                 }
             }
 
-            const allowNotesOnCompleted = pencilMode || crossMode;
             for (let num = 1; num <= 9; num++) {
                 const btn = document.querySelector(`.num-btn[data-num="${num}"]`);
                 if (btn) {
-                    const disabled = !allowNotesOnCompleted && counts[num] >= 9;
+                    const disabled = !pencilMode && counts[num] >= 9;
                     btn.disabled = disabled;
                     btn.classList.toggle('disabled', disabled);
                 }
@@ -598,23 +525,21 @@
             if (initialBoard[row][col] !== 0) return;
 
             if (num === 0) {
-                board[row][col] = 0;
-                notes[row][col].fill(0);
+                pushHistory();
+                if (pencilMode && board[row][col] === 0) {
+                    notes[row][col].fill(0);
+                } else {
+                    board[row][col] = 0;
+                    notes[row][col].fill(0);
+                }
                 renderBoard();
                 return;
             }
 
-            lastUsedNumber = num;
-
-            if (pencilMode || crossMode) {
+            if (pencilMode) {
                 if (board[row][col] !== 0) return;
-                const current = notes[row][col][num];
-                if (crossMode) {
-                    notes[row][col][num] = current === 2 ? 0 : 2;
-                } else {
-                    // Cycle: none -> active pencil mark -> crossed out -> none
-                    notes[row][col][num] = (current + 1) % 3;
-                }
+                pushHistory();
+                notes[row][col][num] = notes[row][col][num] === 1 ? 0 : 1;
                 renderBoard();
                 return;
             }
@@ -622,8 +547,10 @@
             const btn = document.querySelector(`.num-btn[data-num="${num}"]`);
             if (btn && btn.disabled) return;
 
+            pushHistory();
             board[row][col] = num;
             notes[row][col].fill(0);
+            clearPeerNotes(row, col, num);
             renderBoard();
 
             if (checkWin()) {
@@ -649,8 +576,8 @@
                 togglePencilMode();
                 return;
             }
-            if (key === 'x') {
-                toggleCrossMode();
+            if (key === 'z') {
+                undo();
                 return;
             }
 
