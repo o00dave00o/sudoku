@@ -560,11 +560,7 @@
 
             if (pencilMode) {
                 activePencilNum = num;
-                if (selectedCell !== null) {
-                    togglePencilMarkOnCell(selectedCell, num);
-                } else {
-                    updateNumpad();
-                }
+                updateNumpad();
                 return;
             }
 
