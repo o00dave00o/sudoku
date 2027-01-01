@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>S u d o k u</title>
+    <title>  S u d o k u</title>
     <style>
         :root {
             --bg-color: #0f172a;
@@ -195,11 +195,16 @@
             font-size: 1.1rem;
             font-weight: 600;
             cursor: pointer;
-            transition: background-color 0.2s, opacity 0.2s;
+            transition: background-color 0.2s, opacity 0.2s, outline-color 0.2s;
         }
 
         .num-btn:hover:not(:disabled) {
             background-color: #475569;
+        }
+
+        .num-btn.active-pencil {
+            background-color: var(--accent);
+            outline: 2px solid #93c5fd;
         }
 
         .num-btn:disabled,
@@ -258,6 +263,7 @@
         let selectedCell = null;
         let gameActive = true;
         let pencilMode = false;
+        let activePencilNum = 1;
 
         const gridEl = document.getElementById('grid');
         const messageEl = document.getElementById('message');
@@ -305,6 +311,16 @@
             updateNumpad();
         }
 
+        function togglePencilMarkOnCell(index, num) {
+            const row = Math.floor(index / 9);
+            const col = index % 9;
+            if (initialBoard[row][col] !== 0 || board[row][col] !== 0) return;
+
+            pushHistory();
+            notes[row][col][num] = notes[row][col][num] === 1 ? 0 : 1;
+            renderBoard();
+        }
+
         function initDOM() {
             gridEl.innerHTML = '';
             for (let i = 0; i < 81; i++) {
@@ -316,6 +332,9 @@
                     if (!gameActive) return;
                     if (e.pointerType === 'mouse' && e.button === 2) return;
                     selectCell(i);
+                    if (pencilMode) {
+                        togglePencilMarkOnCell(i, activePencilNum);
+                    }
                 });
 
                 cell.addEventListener('contextmenu', (e) => {
@@ -508,6 +527,7 @@
                     const disabled = !pencilMode && counts[num] >= 9;
                     btn.disabled = disabled;
                     btn.classList.toggle('disabled', disabled);
+                    btn.classList.toggle('active-pencil', pencilMode && activePencilNum === num);
                 }
             }
         }
@@ -519,12 +539,14 @@
         }
 
         function inputNumber(num) {
-            if (!gameActive || selectedCell === null) return;
-            const row = Math.floor(selectedCell / 9);
-            const col = selectedCell % 9;
-            if (initialBoard[row][col] !== 0) return;
+            if (!gameActive) return;
 
             if (num === 0) {
+                if (selectedCell === null) return;
+                const row = Math.floor(selectedCell / 9);
+                const col = selectedCell % 9;
+                if (initialBoard[row][col] !== 0) return;
+
                 pushHistory();
                 if (pencilMode && board[row][col] === 0) {
                     notes[row][col].fill(0);
@@ -537,12 +559,19 @@
             }
 
             if (pencilMode) {
-                if (board[row][col] !== 0) return;
-                pushHistory();
-                notes[row][col][num] = notes[row][col][num] === 1 ? 0 : 1;
-                renderBoard();
+                activePencilNum = num;
+                if (selectedCell !== null) {
+                    togglePencilMarkOnCell(selectedCell, num);
+                } else {
+                    updateNumpad();
+                }
                 return;
             }
+
+            if (selectedCell === null) return;
+            const row = Math.floor(selectedCell / 9);
+            const col = selectedCell % 9;
+            if (initialBoard[row][col] !== 0) return;
 
             const btn = document.querySelector(`.num-btn[data-num="${num}"]`);
             if (btn && btn.disabled) return;
@@ -581,13 +610,16 @@
                 return;
             }
 
+            if (e.key >= '1' && e.key <= '9') {
+                inputNumber(parseInt(e.key, 10));
+                return;
+            }
+
             if (selectedCell === null) return;
             const row = Math.floor(selectedCell / 9);
             const col = selectedCell % 9;
 
-            if (e.key >= '1' && e.key <= '9') {
-                inputNumber(parseInt(e.key, 10));
-            } else if (e.key === 'Backspace' || e.key === 'Delete' || e.key === '0') {
+            if (e.key === 'Backspace' || e.key === 'Delete' || e.key === '0') {
                 inputNumber(0);
             } else if (e.key === 'ArrowUp' && row > 0) {
                 selectCell(selectedCell - 9);
