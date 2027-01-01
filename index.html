@@ -365,26 +365,68 @@
             resetNotes();
             setStatus('');
 
-            generateSudoku();
+            generateSudoku(58);
             renderBoard();
         }
 
-        function generateSudoku() {
-            solution = Array(9).fill(0).map(() => Array(9).fill(0));
+        function countSolutions(grid, limit = 2, stepBudget = 150000) {
+            let count = 0;
+            let steps = 0;
+            let timedOut = false;
+
+            function solve() {
+                if (count >= limit || timedOut) return;
+                if (++steps > stepBudget) {
+                    timedOut = true;
+                    return;
+                }
+                const empty = findEmpty(grid);
+                if (!empty) {
+                    count++;
+                    return;
+                }
+                const [row, col] = empty;
+                for (let num = 1; num <= 9; num++) {
+                    if (isValid(grid, row, col, num)) {
+                        grid[row][col] = num;
+                        solve();
+                        grid[row][col] = 0;
+                        if (count >= limit || timedOut) return;
+                    }
+                }
+            }
+
+            solve();
+            return timedOut ? -1 : count;
+        }
+
+        function generateSudoku(targetRemovals = 58) {
+            solution = Array.from({ length: 9 }, () => Array(9).fill(0));
             fillSudoku(solution);
 
             board = solution.map(row => [...row]);
 
-            let removeCount = Math.floor(Math.random() * (52 - 30 + 1)) + 30;
+            const positions = shuffle([...Array(81).keys()]);
             let removed = 0;
-            while (removed < removeCount) {
-                let row = Math.floor(Math.random() * 9);
-                let col = Math.floor(Math.random() * 9);
-                if (board[row][col] !== 0) {
-                    board[row][col] = 0;
+
+            for (const pos of positions) {
+                if (removed >= targetRemovals) break;
+                const row = Math.floor(pos / 9);
+                const col = pos % 9;
+                const backup = board[row][col];
+                if (backup === 0) continue;
+
+                board[row][col] = 0;
+                const testGrid = board.map(r => [...r]);
+                const solCount = countSolutions(testGrid, 2);
+
+                if (solCount === 1) {
                     removed++;
+                } else {
+                    board[row][col] = backup;
                 }
             }
+
             initialBoard = board.map(row => [...row]);
         }
 
